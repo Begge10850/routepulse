@@ -78,8 +78,12 @@ footer { position: fixed; z-index: 2; left: 42px; bottom: 20px; color: #4f6868; 
 .delay-legend i { width: 8px; height: 4px; margin-left: 4px; }
 .journey-note { margin: 10px 0 12px; color: #647e7c; font-size: 9px; line-height: 1.45; }
 .stop-list { min-height: 0; flex: 1; overflow-y: auto; margin: 0 -8px 0 0; padding: 0 12px 22px 0; list-style: none; scrollbar-color: #31504d transparent; scrollbar-width: thin; }
-.stop-list li { position: relative; display: grid; grid-template-columns: 27px 1fr; gap: 10px; padding-bottom: 15px; }
+.stop-list li { position: relative; padding-bottom: 15px; }
 .stop-list li:not(:last-child)::before { content: ''; position: absolute; left: 12px; top: 25px; bottom: 0; width: 1px; background: rgba(142,181,177,.22); }
+.stop-select { position: relative; z-index: 1; display: grid; width: 100%; grid-template-columns: 27px 1fr; gap: 10px; padding: 0; border: 0; color: inherit; background: transparent; font: inherit; text-align: left; cursor: pointer; }
+.stop-select:hover .stop-name span, .stop-select:focus-visible .stop-name span, .stop-list li.active .stop-name span { color: #fff; }
+.stop-select:focus-visible { outline: 1px solid rgba(95,210,165,.75); outline-offset: 4px; border-radius: 3px; }
+.stop-list li.active .stop-node { color: #061116; background: #fff; box-shadow: 0 0 14px rgba(255,255,255,.5); }
 .stop-node { position: relative; z-index: 1; display: grid; place-items: center; width: 25px; height: 25px; border: 1px solid; border-radius: 50%; color: #9eb6b4; background: #071116; font-size: 8px; }
 .stop-content { min-width: 0; padding-top: 2px; }
 .stop-name { display: flex; justify-content: space-between; gap: 8px; color: #c8d8d6; font-size: 10px; }

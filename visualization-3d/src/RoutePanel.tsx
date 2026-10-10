@@ -1,7 +1,7 @@
-import type { DelayStats, RouteFeature } from './types';
+import type { DelayStats, RouteFeature, RouteStop } from './types';
 import { MODES } from './types';
 
-interface Props { route: RouteFeature; onClose: () => void; }
+interface Props { route: RouteFeature; selectedStopId: string | null; onStopSelect: (stop: RouteStop) => void; onClose: () => void; }
 
 function percent(value: number, total: number) {
   return total ? `${Math.round(value * 100 / total)}%` : '—';
@@ -32,7 +32,7 @@ function aggregate(route: RouteFeature): DelayStats {
   return result;
 }
 
-export function RoutePanel({ route, onClose }: Props) {
+export function RoutePanel({ route, selectedStopId, onStopSelect, onClose }: Props) {
   const summary = aggregate(route);
   const coverage = percent(summary.timedObservations, summary.observations);
   const seriousShare = percent(summary.seriousDelay, summary.timedObservations);
@@ -57,13 +57,16 @@ export function RoutePanel({ route, onClose }: Props) {
     <ol className="stop-list">
       {route.stops.map((stop, index) => {
         const delay = stop.delay;
-        return <li key={`${stop.stopId}:${stop.sequence}`}>
-          <span className="stop-node" style={{ borderColor: color }}>{index + 1}</span>
-          <div className="stop-content">
+        const active = stop.stopId === selectedStopId;
+        return <li key={`${stop.stopId}:${stop.sequence}`} className={active ? 'active' : ''}>
+          <button type="button" className="stop-select" onClick={() => onStopSelect(stop)} aria-label={`Show ${stop.name} on the map`} aria-pressed={active}>
+            <span className="stop-node" style={{ borderColor: color }}>{index + 1}</span>
+            <div className="stop-content">
             <div className="stop-name"><span>{stop.name}</span>{delay?.timedObservations ? <small>{delay.timedObservations.toLocaleString()} timed visits</small> : null}</div>
             <DelayBar delay={delay} />
             {delay?.timedObservations ? <div className="stop-stats"><span>Median {delay.medianDelayMinutes ?? '—'} min</span><span>P90 {delay.p90DelayMinutes ?? '—'} min</span><span>{percent(delay.seriousDelay, delay.timedObservations)} serious</span></div> : null}
-          </div>
+            </div>
+          </button>
         </li>;
       })}
     </ol>

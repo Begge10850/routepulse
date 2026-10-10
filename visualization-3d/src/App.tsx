@@ -4,7 +4,7 @@ import { loadMode } from './data';
 import { LayerControls } from './LayerControls';
 import { RoutePanel } from './RoutePanel';
 import { TransportMap } from './TransportMap';
-import type { ModeData, ModeId, RouteFeature } from './types';
+import type { ModeData, ModeId, RouteFeature, RouteStop } from './types';
 import { MODE_ORDER, MODES } from './types';
 
 const INITIAL_VIEW: MapViewState = { longitude: 13.32, latitude: 52.48, zoom: 7.25, pitch: 56, bearing: -18 };
@@ -18,6 +18,7 @@ export default function App() {
   const [explodeFactor, setExplodeFactor] = useState(0);
   const [viewState, setViewState] = useState<MapViewState>(INITIAL_VIEW);
   const [selected, setSelected] = useState<RouteFeature | null>(null);
+  const [selectedStopId, setSelectedStopId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const animationRef = useRef<number | undefined>(undefined);
 
@@ -65,6 +66,7 @@ export default function App() {
 
   function focusRoute(route: RouteFeature) {
     setSelected(route);
+    setSelectedStopId(null);
     if (!route.path.length) return;
     const longitudes = route.path.map(([longitude]) => longitude);
     const latitudes = route.path.map(([, latitude]) => latitude);
@@ -75,8 +77,18 @@ export default function App() {
     setViewState({ longitude, latitude, zoom, pitch: 42, bearing: -8 });
   }
 
+  function focusStop(stop: RouteStop) {
+    setSelectedStopId(stop.stopId);
+    setViewState(current => ({ ...current, longitude: stop.position[0], latitude: stop.position[1], zoom: Math.max(current.zoom, 12), transitionDuration: 650 }));
+  }
+
+  function selectRoute(route: RouteFeature | null) {
+    setSelected(route);
+    setSelectedStopId(null);
+  }
+
   return <main>
-    <div className={`map-stage theme-${mapTheme}`}><TransportMap data={data} enabled={enabled} explodeFactor={explodeFactor} routeColorMode={routeColorMode} viewState={viewState} selected={selected} onSelect={setSelected} onViewStateChange={setViewState} /></div>
+    <div className={`map-stage theme-${mapTheme}`}><TransportMap data={data} enabled={enabled} explodeFactor={explodeFactor} routeColorMode={routeColorMode} viewState={viewState} selected={selected} selectedStopId={selectedStopId} onSelect={selectRoute} onStopSelect={focusStop} onViewStateChange={setViewState} /></div>
     <header className="masthead">
       <a className="brand" href="#top" aria-label="RoutePulse home"><span className="pulse-mark" />ROUTE<span>PULSE</span></a>
       <span className="prototype-label">3D network prototype</span>
@@ -88,7 +100,7 @@ export default function App() {
       <div className="stats"><span><strong>{routeCount || '—'}</strong> representative routes</span><span><strong>5</strong> transport modes</span></div>
       <p className="select-prompt"><span>↗</span> Hover and click any route to inspect its journey</p>
     </section>}
-    {selected && <RoutePanel route={selected} onClose={() => setSelected(null)} />}
+    {selected && <RoutePanel route={selected} selectedStopId={selectedStopId} onStopSelect={focusStop} onClose={() => selectRoute(null)} />}
     <aside className="controls"><LayerControls exploded={exploded} mapTheme={mapTheme} enabled={enabled} routeColorMode={routeColorMode} focusedRoutes={focusedRoutes} selectedServiceKey={selected?.serviceKey ?? ''} onExplodedChange={setExploded} onMapThemeChange={setMapTheme} onModeChange={toggleMode} onRouteColorModeChange={setRouteColorMode} onRouteSelect={focusRoute} onReset={() => setViewState({ ...INITIAL_VIEW })} /></aside>
     <div className="map-hint" aria-hidden="true"><span>Drag to orbit</span><span>Scroll to zoom</span></div>
     {error && <div className="error" role="alert">{error}</div>}

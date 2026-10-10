@@ -12,8 +12,10 @@ const route: RouteFeature = {
 };
 
 describe('RoutePanel', () => {
+  const panelProps = { selectedStopId: null, onStopSelect: vi.fn() };
+
   it('shows ordered stops and reported-delay evidence', () => {
-    render(<RoutePanel route={route} onClose={vi.fn()} />);
+    render(<RoutePanel {...panelProps} route={route} onClose={vi.fn()} />);
     expect(screen.getByRole('heading', { name: 'M4' })).toBeInTheDocument();
     expect(screen.getByText('Alexanderplatz', { selector: '.stop-name span' })).toBeInTheDocument();
     expect(screen.getByText('Falkenberg', { selector: '.stop-name span' })).toBeInTheDocument();
@@ -23,8 +25,17 @@ describe('RoutePanel', () => {
 
   it('closes without mutating the route', () => {
     const onClose = vi.fn();
-    render(<RoutePanel route={route} onClose={onClose} />);
+    render(<RoutePanel {...panelProps} route={route} onClose={onClose} />);
     fireEvent.click(screen.getByRole('button', { name: 'Close route details' }));
     expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('focuses a stop from the journey list', () => {
+    const onStopSelect = vi.fn();
+    render(<RoutePanel route={route} selectedStopId="a" onStopSelect={onStopSelect} onClose={vi.fn()} />);
+    const stop = screen.getByRole('button', { name: 'Show Falkenberg on the map' });
+    fireEvent.click(stop);
+    expect(onStopSelect).toHaveBeenCalledWith(route.stops[1]);
+    expect(screen.getByRole('button', { name: 'Show Alexanderplatz on the map' })).toHaveAttribute('aria-pressed', 'true');
   });
 });
