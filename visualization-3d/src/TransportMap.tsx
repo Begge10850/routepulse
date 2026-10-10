@@ -1,6 +1,6 @@
 import DeckGL from '@deck.gl/react';
 import { MapView, type MapViewState, type PickingInfo, type Position } from '@deck.gl/core';
-import { PathLayer, PolygonLayer, ScatterplotLayer } from '@deck.gl/layers';
+import { PathLayer, PolygonLayer, ScatterplotLayer, TextLayer } from '@deck.gl/layers';
 import { useMemo } from 'react';
 import { Map } from 'react-map-gl/maplibre';
 import { setWorkerUrl } from 'maplibre-gl';
@@ -52,7 +52,27 @@ export function TransportMap({ data, enabled, explodeFactor, routeColorMode, vie
       highlightColor: [255, 255, 255, 100],
       updateTriggers: { getRadius: [selectedStopId], getFillColor: [selectedStopId] },
     }) : null;
-    return [plane, ...paths, selectedPath, selectedStops].filter(Boolean);
+    const selectedStop = selected?.stops.find(stop => stop.stopId === selectedStopId) ?? null;
+    const selectedStopLabel = selectedStop ? new TextLayer<RouteStop>({
+      id: 'selected-stop-label',
+      data: [selectedStop],
+      getPosition: stop => [...stop.position, selectionElevation] as Position,
+      getText: stop => stop.name,
+      getColor: [238, 248, 247, 255],
+      getSize: 13,
+      sizeUnits: 'pixels',
+      getPixelOffset: [0, -16],
+      getTextAnchor: 'middle',
+      getAlignmentBaseline: 'bottom',
+      fontFamily: 'Inter, sans-serif',
+      fontWeight: 700,
+      background: true,
+      getBackgroundColor: [5, 18, 23, 235],
+      backgroundPadding: [7, 4, 7, 4],
+      billboard: true,
+      pickable: false,
+    }) : null;
+    return [plane, ...paths, selectedPath, selectedStops, selectedStopLabel].filter(Boolean);
   }, [data, enabled, explodeFactor, routeColorMode, selected, selectedStopId]);
 
   return <DeckGL
