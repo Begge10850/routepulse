@@ -19,6 +19,12 @@ python3 -m venv .venv-export
 npm run dev
 ```
 
+After exporting fresh route data, rebuild the mobile overview and per-route detail files:
+
+```bash
+npm run data:mobile
+```
+
 ## Verify
 
 ```bash
@@ -33,6 +39,12 @@ The exporter retains one most-frequently scheduled shape per passenger-facing se
 The delay reducer reproduces RoutePulse's event grain: it keeps the latest update for each trip, service date, stop sequence and stop ID, then calculates the documented timing categories. The interface always labels these values as feed-reported timing during the retained sample, not verified actual arrivals.
 
 The dark geographic reference uses OpenFreeMap/OpenMapTiles data derived from OpenStreetMap and retains MapLibre's automatic attribution control.
+
+## Mobile rendering path
+
+Desktop continues to load the five complete mode files and preserves the full layered presentation. Mobile starts with the 19.8 KB S-Bahn overview, loads other modes only when selected, and fetches full stop and timing detail only after a route is opened. Overview geometry uses a 0.0004-degree Douglas-Peucker tolerance. Multiple modes may remain visible, but map picking is enabled only when one mode is active to keep touch interaction bounded.
+
+The generated manifest records 1,173 retained routes, a reduction from 148,041 to 36,921 overview path points, and a reduction from 8,836,129 to 1,148,908 overview JSON bytes. These are build-time payload measurements, not a claim about real-device frame rate. See `evidence/mobile-performance.md` for the verification boundary.
 
 ## Checkpoint 1 acceptance criteria
 

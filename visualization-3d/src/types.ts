@@ -12,6 +12,7 @@ export interface RouteFeature {
   termini: string;
   path: [number, number][];
   stops: RouteStop[];
+  detailFile?: string;
 }
 
 export interface DelayStats {

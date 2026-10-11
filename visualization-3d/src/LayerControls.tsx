@@ -8,6 +8,8 @@ interface Props {
   routeColorMode: 'modes' | 'lines';
   focusedRoutes: RouteFeature[];
   selectedServiceKey: string;
+  loadingModes?: Set<ModeId>;
+  mobileOptimized?: boolean;
   onExplodedChange: (value: boolean) => void;
   onMapThemeChange: (value: 'atlas' | 'focus') => void;
   onModeChange: (mode: ModeId, value: boolean) => void;
@@ -16,7 +18,7 @@ interface Props {
   onReset: () => void;
 }
 
-export function LayerControls({ exploded, mapTheme, enabled, routeColorMode, focusedRoutes, selectedServiceKey, onExplodedChange, onMapThemeChange, onModeChange, onRouteColorModeChange, onRouteSelect, onReset }: Props) {
+export function LayerControls({ exploded, mapTheme, enabled, routeColorMode, focusedRoutes, selectedServiceKey, loadingModes = new Set(), mobileOptimized = false, onExplodedChange, onMapThemeChange, onModeChange, onRouteColorModeChange, onRouteSelect, onReset }: Props) {
   return <section className="control-card" aria-label="Transport layer controls">
     <div className="control-heading">
       <div>
@@ -47,13 +49,14 @@ export function LayerControls({ exploded, mapTheme, enabled, routeColorMode, foc
     <fieldset>
       <legend>Visible modes <span>{enabled.size}/5</span></legend>
       <div className="mode-list">
-        {MODE_ORDER.map((mode) => <label key={mode} className="mode-option">
-          <input type="checkbox" checked={enabled.has(mode)} onChange={(event) => onModeChange(mode, event.target.checked)} />
+        {MODE_ORDER.map((mode) => <label key={mode} className={`mode-option ${loadingModes.has(mode) ? 'loading' : ''}`}>
+          <input type="checkbox" checked={enabled.has(mode)} disabled={loadingModes.has(mode)} onChange={(event) => onModeChange(mode, event.target.checked)} />
           <span className="checkmark" style={{ '--mode-color': `rgb(${MODES[mode].color.join(',')})` } as React.CSSProperties} />
-          <span>{MODES[mode].label}</span>
+          <span>{MODES[mode].label}{loadingModes.has(mode) && <small>Loading…</small>}</span>
         </label>)}
       </div>
     </fieldset>
+    {mobileOptimized && <p className="mobile-mode-note">Select one mode to inspect its routes. You can still display several modes together.</p>}
     <p className="disclaimer"><span aria-hidden="true">↕</span> Vertical spacing is illustrative, not physical elevation or tunnel depth.</p>
   </section>;
 }
