@@ -1,7 +1,5 @@
 # RoutePulse
 
-[**Read the concise portfolio case study →**](https://trevaogwang.com/projects/routepulse-mobility-analytics)
-
 RoutePulse is an evaluated mobility-data pipeline for monitoring the
 availability, freshness, and quality of public transport information.
 
