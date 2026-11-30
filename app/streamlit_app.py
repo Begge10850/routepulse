@@ -19,6 +19,16 @@ st.set_page_config(
 LOGGER = logging.getLogger(__name__)
 
 
+def show_dashboard_unavailable():
+    st.title("RoutePulse: Berlin–Brandenburg")
+    st.info("The interactive dashboard is temporarily unavailable because its data service is offline.")
+    st.markdown(
+        "[View the RoutePulse project and dashboard walkthrough]"
+        "(https://trevaogwang.com/projects/routepulse-mobility-analytics)"
+    )
+    st.stop()
+
+
 def community_cloud_config():
     """Return public-app secrets when running outside Snowflake."""
     try:
@@ -64,16 +74,20 @@ try:
     session = create_snowflake_session()
 except Exception:
     LOGGER.exception("RoutePulse could not establish its Snowflake session")
-    st.error(
-        "RoutePulse cannot connect to its data service right now. "
-        "Please try again shortly or contact the app owner."
-    )
-    st.stop()
+    show_dashboard_unavailable()
 
 
 @st.cache_data(ttl=600, show_spinner=False)
-def run_query(query: str) -> pd.DataFrame:
+def _query_snowflake(query: str) -> pd.DataFrame:
     return session.sql(query).to_pandas()
+
+
+def run_query(query: str) -> pd.DataFrame:
+    try:
+        return _query_snowflake(query)
+    except Exception:
+        LOGGER.exception("RoutePulse could not query Snowflake")
+        show_dashboard_unavailable()
 
 
 def sql_string(value: str) -> str:
