@@ -70,7 +70,7 @@ def show_routes_on_map(
     if focused:
         points = [point for path in paths["path"] for point in path]
         view = pdk.data_utils.compute_view(points, view_proportion=0.8)
-        view.zoom = min(view.zoom, 13)
+        view.zoom = min(view.zoom - 0.4, 13)
         first = paths.iloc[0]
         st.markdown(f"**{first['origin']} → {first['destination']}**")
     elif region == "Berlin":
@@ -78,13 +78,15 @@ def show_routes_on_map(
     else:
         view = pdk.ViewState(latitude=52.39, longitude=13.22, zoom=7.3)
 
+    width = 4 if focused else 2
     st.pydeck_chart(
         pdk.Deck(
             layers=[
                 pdk.Layer(
                     "PathLayer", paths.drop(columns="mode"),
-                    get_path="path", get_color="color", width_units="pixels",
-                    get_width=4 if focused else 2, pickable=True, auto_highlight=True,
+                    get_path="path", get_color="color",
+                    width_min_pixels=width, width_max_pixels=width,
+                    pickable=True, auto_highlight=True,
                     joint_rounded=True,
                 )
             ],
