@@ -13,6 +13,42 @@ from shapely.geometry import shape
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def load_static_reference(db: duckdb.DuckDBPyConnection, gtfs: Path) -> None:
+    stops = db.execute(
+        """
+        SELECT stop_id, stop_name, try_cast(stop_lon AS DOUBLE) AS longitude,
+            try_cast(stop_lat AS DOUBLE) AS latitude
+        FROM read_csv(?, all_varchar = true)
+        """, [str(gtfs / "stops.txt")],
+    ).fetchdf()
+    boundaries = json.loads((gtfs / "berlin_brandenburg_boundaries.geojson").read_text())
+    stops["region"] = "Outside Berlin-Brandenburg"
+    for name, feature in zip(("Berlin", "Brandenburg"), boundaries["features"], strict=True):
+        assert name in feature["properties"].values(), feature["properties"]
+        geometry = shape(feature["geometry"])
+        prepare(geometry)
+        covers_stop = intersects_xy(
+            geometry, stops["longitude"].to_numpy(), stops["latitude"].to_numpy(),
+        )
+        stops.loc[np.asarray(covers_stop), "region"] = name
+    db.register("static_stops", stops)
+    db.execute(
+        """
+        CREATE TEMP TABLE routes AS
+        SELECT route_id,
+            coalesce(nullif(route_short_name, ''), nullif(route_long_name, ''), route_id) AS line,
+            CASE route_type
+                WHEN '3' THEN 'Bus' WHEN '700' THEN 'Bus'
+                WHEN '100' THEN 'Regional rail' WHEN '106' THEN 'Regional rail'
+                WHEN '109' THEN 'S-Bahn' WHEN '400' THEN 'U-Bahn'
+                WHEN '900' THEN 'Tram'
+                ELSE 'Needs review'
+            END AS mode
+        FROM read_csv(?, all_varchar = true)
+        """, [str(gtfs / "routes.txt")],
+    )
+
+
 def build_snapshot(realtime: Path, gtfs: Path, output: Path) -> None:
     # Keep any spill files outside the repository and avoid a second raw-data copy.
     with (
@@ -61,39 +97,7 @@ def build_snapshot(realtime: Path, gtfs: Path, output: Path) -> None:
             """,
             [str(Path(scratch) / "partial-*.parquet")],
         )
-        stops = db.execute(
-            """
-            SELECT stop_id, stop_name, try_cast(stop_lon AS DOUBLE) AS longitude,
-                try_cast(stop_lat AS DOUBLE) AS latitude
-            FROM read_csv(?, all_varchar = true)
-            """, [str(gtfs / "stops.txt")],
-        ).fetchdf()
-        boundaries = json.loads((gtfs / "berlin_brandenburg_boundaries.geojson").read_text())
-        stops["region"] = "Outside Berlin-Brandenburg"
-        for name, feature in zip(("Berlin", "Brandenburg"), boundaries["features"], strict=True):
-            assert name in feature["properties"].values(), feature["properties"]
-            geometry = shape(feature["geometry"])
-            prepare(geometry)
-            covers_stop = intersects_xy(
-                geometry, stops["longitude"].to_numpy(), stops["latitude"].to_numpy(),
-            )
-            stops.loc[np.asarray(covers_stop), "region"] = name
-        db.register("static_stops", stops)
-        db.execute(
-            """
-            CREATE TEMP TABLE routes AS
-            SELECT route_id,
-                coalesce(nullif(route_short_name, ''), nullif(route_long_name, ''), route_id) AS line,
-                CASE route_type
-                    WHEN '3' THEN 'Bus' WHEN '700' THEN 'Bus'
-                    WHEN '100' THEN 'Regional rail' WHEN '106' THEN 'Regional rail'
-                    WHEN '109' THEN 'S-Bahn' WHEN '400' THEN 'U-Bahn'
-                    WHEN '900' THEN 'Tram'
-                    ELSE 'Needs review'
-                END AS mode
-            FROM read_csv(?, all_varchar = true)
-            """, [str(gtfs / "routes.txt")],
-        )
+        load_static_reference(db, gtfs)
         for table, key in (("static_stops", "stop_id"), ("routes", "route_id")):
             row_count, key_count = db.execute(
                 f"SELECT count(*), count(DISTINCT {key}) FROM {table}"

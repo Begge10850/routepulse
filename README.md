@@ -7,9 +7,9 @@ availability, freshness, and quality of public transport information.
 [routepulse-qdwrvckapptwi9xp74ueuuo.streamlit.app](https://routepulse-qdwrvckapptwi9xp74ueuuo.streamlit.app/)
 
 The hosted demo uses an archived snapshot of VBB observations. Explore Berlin
-and Brandenburg by date and transport mode, search stations, select an
-individual line, and compare how often timing data was available. The bundled
-Parquet aggregates let the demo run without Snowflake credentials.
+and Brandenburg by date and transport mode, follow scheduled lines on the
+network map, search stations by name, and compare how often timing data was
+available. The bundled Parquet data lets the demo run without Snowflake credentials.
 
 The project will collect official VBB GTFS and GTFS-Realtime data, preserve
 raw snapshots, structure selected records, load validated datasets into
@@ -56,8 +56,8 @@ scheduled journey was cancelled or did not operate.
 - `evidence/` — retained collection, profiling, conversion and cloud evidence;
 - `sql/` — ordered Snowflake loading, modelling and validation scripts;
 - `app/streamlit_app.py` — Streamlit dashboard;
-- `app/data/routepulse_snapshot.parquet` — aggregate data for the interactive demo;
-- `scripts/build_dashboard_snapshot.py` — offline reproduction from the retained VBB files;
+- `app/data/` — bundled observation aggregates and scheduled route paths;
+- `scripts/build_dashboard_snapshot.py` and `scripts/build_network_snapshot.py` — offline archive builders;
 - `docs/` — data-source, warehouse, dashboard-validation and deployment notes.
 
 The full implementation journey, analytical decisions, validation evidence and
@@ -84,7 +84,18 @@ requirements and run `python scripts/build_dashboard_snapshot.py` with the
 retained realtime Parquet partitions, static GTFS files and state boundaries.
 The archive contains counts grouped by observed hour, area, mode, line and
 matched stop. Each percentage is calculated from the counts for the selected
-scope. The archive map shows observed stops.
+scope.
+
+Run `python scripts/build_network_snapshot.py` to rebuild the network map from
+the same static GTFS files and state boundaries. It shows representative
+scheduled paths for buses, trams, U-Bahn, S-Bahn and regional rail. The builder
+selects the longest stop pattern for each line, direction and area combination,
+using trip frequency to break ties. The area filter uses scheduled stops and
+keeps complete paths for cross-border services. The Network map uses the
+timetable reference for the whole archive, while the date filter applies to
+observed visit metrics. Station search matches whole words and expands
+abbreviations such as Hbf. For example, searching for Potsdam in Brandenburg
+with S-Bahn selected finds Potsdam Hauptbahnhof.
 
 The archive reproduces **1,755,847 observed visits**, including **289,860**
 Brandenburg bus visits, and **87,587** visits reported over five minutes late.

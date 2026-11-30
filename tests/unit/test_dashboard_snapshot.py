@@ -30,3 +30,22 @@ def test_snapshot_scope_counts_match_recorded_dashboard_checks(snapshot):
     assert pc.sum(bus["visits"]).as_py() == 1_197_111
     assert pc.sum(brandenburg["visits"]).as_py() == 289_860
     assert pc.sum(subway["visits"]).as_py() == 121_874
+
+
+def test_network_snapshot_preserves_modes_and_cross_border_s7():
+    root = Path(__file__).resolve().parents[2]
+    routes = pq.read_table(root / "app/data/routepulse_network.parquet").to_pylist()
+    assert {route["mode"] for route in routes} == {
+        "Bus", "Regional rail", "S-Bahn", "Tram", "U-Bahn",
+    }
+    assert all(route["berlin"] or route["brandenburg"] for route in routes)
+    s7 = [
+        route for route in routes
+        if route["mode"] == "S-Bahn" and route["line"] == "S7"
+        and route["origin"] == "S Potsdam Hauptbahnhof" and "Ahrensfelde" in route["destination"]
+    ]
+    assert s7
+    for route in s7:
+        assert route["berlin"] and route["brandenburg"]
+        assert len(route["path"]) > 2
+        assert route["path"][0][0] < 13.1 and route["path"][-1][0] > 13.5
