@@ -2,6 +2,7 @@ import html
 import json
 import logging
 import math
+from pathlib import Path
 
 import altair as alt
 import pandas as pd
@@ -17,6 +18,18 @@ st.set_page_config(
 
 
 LOGGER = logging.getLogger(__name__)
+
+snapshot_path = Path(__file__).parent / "data" / "routepulse_snapshot.parquet"
+try:
+    dashboard_source = st.secrets.get("routepulse_data_source", "snapshot")
+except FileNotFoundError:
+    dashboard_source = "snapshot"
+
+if dashboard_source == "snapshot" and snapshot_path.is_file():
+    from snapshot_dashboard import render_snapshot
+
+    render_snapshot(snapshot_path)
+    st.stop()
 
 
 def show_dashboard_unavailable():

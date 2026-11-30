@@ -3,8 +3,13 @@
 RoutePulse is an evaluated mobility-data pipeline for monitoring the
 availability, freshness, and quality of public transport information.
 
-**Live dashboard:**
+**Interactive dashboard:**
 [routepulse-qdwrvckapptwi9xp74ueuuo.streamlit.app](https://routepulse-qdwrvckapptwi9xp74ueuuo.streamlit.app/)
+
+The hosted demo uses an archived snapshot of VBB observations. Explore Berlin
+and Brandenburg by date and transport mode, search stations, select an
+individual line, and compare how often timing data was available. The bundled
+Parquet aggregates let the demo run without Snowflake credentials.
 
 The project will collect official VBB GTFS and GTFS-Realtime data, preserve
 raw snapshots, structure selected records, load validated datasets into
@@ -51,6 +56,8 @@ scheduled journey was cancelled or did not operate.
 - `evidence/` — retained collection, profiling, conversion and cloud evidence;
 - `sql/` — ordered Snowflake loading, modelling and validation scripts;
 - `app/streamlit_app.py` — Streamlit dashboard;
+- `app/data/routepulse_snapshot.parquet` — aggregate data for the interactive demo;
+- `scripts/build_dashboard_snapshot.py` — offline reproduction from the retained VBB files;
 - `docs/` — data-source, warehouse, dashboard-validation and deployment notes.
 
 The full implementation journey, analytical decisions, validation evidence and
@@ -64,6 +71,31 @@ commands are retained in
 The signed timing field, early/on-schedule/late categories, denominators,
 five-minute threshold and P90 interpretation are documented in
 [`docs/timing_methodology.md`](docs/timing_methodology.md).
+
+### Archived dashboard
+
+Run `python -m pip install -r requirements.txt` and
+`streamlit run app/streamlit_app.py` to use the bundled data locally. For the
+original warehouse-backed dashboard, set `routepulse_data_source = "snowflake"`
+in Streamlit secrets and configure the service credentials.
+
+To regenerate the archive, install DuckDB and Shapely alongside the dashboard
+requirements and run `python scripts/build_dashboard_snapshot.py` with the
+retained realtime Parquet partitions, static GTFS files and state boundaries.
+The archive contains counts grouped by observed hour, area, mode, line and
+matched stop. Each percentage is calculated from the counts for the selected
+scope. The archive map shows observed stops.
+
+The archive reproduces **1,755,847 observed visits**, including **289,860**
+Brandenburg bus visits, and **87,587** visits reported over five minutes late.
+It contains 1,528,688 timed visits, two fewer than the original Snowflake
+evaluation. The rebuild uses the first stored source row to break ties within
+the same snapshot and timestamp.
+
+The source is Verkehrsverbund Berlin-Brandenburg GmbH (VBB), used under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). RoutePulse
+deduplicated, joined and aggregated the source observations. See the
+[data-source record](docs/data_sources.md).
 
 ## Development setup
 
