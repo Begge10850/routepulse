@@ -1,3 +1,4 @@
+from itertools import pairwise
 from pathlib import Path
 
 import pyarrow.compute as pc
@@ -47,8 +48,9 @@ def test_network_snapshot_preserves_modes_and_cross_border_s7():
     assert s7
     for route in s7:
         assert route["berlin"] and route["brandenburg"]
-        assert len(route["path"]) > 2
-        assert route["path"][0][0] < 13.1 and route["path"][-1][0] > 13.5
+        path, = route["full_paths"]
+        assert len(path) > 2
+        assert path[0][0] < 13.1 and path[-1][0] > 13.5
         assert route["stops"][0]["name"] == route["origin"]
         assert route["stops"][-1]["name"] == route["destination"]
         assert len(route["stops"]) > 20
@@ -77,5 +79,21 @@ def test_re1_archive_keeps_western_and_eastern_service_patterns():
     )
     assert any("Potsdam Hauptbahnhof" in stop["name"] for stop in west["stops"])
     assert any("Frankfurt (Oder)" in stop["name"] for stop in east["stops"])
-    assert west["path"][0][0] < 12 and west["path"][-1][0] > 13.3
-    assert east["path"][0][0] < 13.5 and east["path"][-1][0] > 14.5
+    assert west["full_paths"][0][0][0] < 12 and west["full_paths"][-1][-1][0] > 13.3
+    assert east["full_paths"][0][0][0] < 13.5 and east["full_paths"][-1][-1][0] > 14.5
+
+
+def test_regional_rail_shape_jumps_leave_gaps():
+    root = Path(__file__).resolve().parents[2]
+    routes = pq.read_table(root / "app/data/routepulse_network.parquet").to_pylist()
+    for line in ("RB21", "RE7", "RE8"):
+        flagged = [
+            route for route in routes
+            if route["mode"] == "Regional rail" and route["line"] == line and route["geometry_gap"]
+        ]
+        assert flagged
+        assert all(route["stops"] for route in flagged)
+        for route in flagged:
+            for field in ("full_paths", "berlin_paths", "brandenburg_paths"):
+                for segment in route[field]:
+                    assert all(abs(a[0] - b[0]) < 0.15 for a, b in pairwise(segment))

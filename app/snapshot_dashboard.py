@@ -18,6 +18,13 @@ MODE_COLORS = {
     "Tram": [249, 114, 123],
     "U-Bahn": [189, 151, 255],
 }
+DELAY_COLORS = {
+    "Under 10%": [255, 206, 153],
+    "10–25%": [237, 112, 62],
+    "25% or more": [155, 33, 65],
+    "Fewer than 10 timed visits": [139, 151, 167],
+}
+STOP_DIMENSIONS = ["mode", "region", "station", "longitude", "latitude"]
 TIMING_LABELS = {
     "early": "More than 1 min early",
     "near_schedule": "Within 1 min of schedule",
@@ -68,14 +75,34 @@ def network_scope(routes: pd.DataFrame, region: str, mode: str) -> pd.DataFrame:
     return routes
 
 
+def stop_delay_counts(observations: pd.DataFrame) -> dict:
+    by_stop = observations.groupby(STOP_DIMENSIONS, observed=True)[["timed", "late"]].sum()
+    return dict(zip(by_stop.index, by_stop.itertuples(index=False, name=None), strict=True))
+
+
+def stop_delay_style(timed: int, late: int) -> tuple[list[int], str]:
+    if not timed:
+        return DELAY_COLORS["Fewer than 10 timed visits"], "No matched timing data"
+    rate = late / timed
+    if timed < 10:
+        band = "Fewer than 10 timed visits"
+    elif rate < 0.10:
+        band = "Under 10%"
+    elif rate < 0.25:
+        band = "10–25%"
+    else:
+        band = "25% or more"
+    return DELAY_COLORS[band], f"{late:,} of {timed:,} timed visits over 5 min late ({rate:.1%})"
+
+
 def route_map_data(
-    routes: pd.DataFrame, areas: tuple[str, ...], *, focused: bool, color_by_line: bool
+    routes: pd.DataFrame, areas: tuple[str, ...], delays: dict | None, *, focused: bool, color_by_line: bool
 ) -> tuple[list[dict], list[dict]]:
     paths = []
     stops = {}
     for route in routes.itertuples(index=False):
         color = route.line_color if color_by_line else MODE_COLORS[route.mode]
-        segments = [route.path] if not areas else [
+        segments = route.full_paths if not areas else [
             segment for area in areas for segment in getattr(route, f"{area.lower()}_paths")
         ]
         for segment in segments:
@@ -91,19 +118,28 @@ def route_map_data(
             terminal = number in (1, len(route.stops))
             position = [stop["longitude"], stop["latitude"]]
             key = number if focused else (route.mode, stop["name"], *position)
+            detail = f"{route.service} · Stop {number} of {len(route.stops)}" if focused else route.mode
+            stop_color = color if focused and terminal else [235, 241, 252]
+            radius = 6 if focused and terminal else 3 if focused else 1.5
+            if delays is not None:
+                match = (route.mode, stop["region"], stop["name"], stop["delay_lon"], stop["delay_lat"])
+                timed, late = delays.get(match, (0, 0))
+                stop_color, observation = stop_delay_style(timed, late)
+                detail += f"\n{observation}"
+                radius = max(radius, 3 if timed >= 10 else 1.5)
             stops[key] = {
                 "position": position,
                 "label": stop["name"],
-                "detail": f"{route.service} · Stop {number} of {len(route.stops)}" if focused else route.mode,
-                "radius": 6 if focused and terminal else 3 if focused else 1.5,
-                "color": color if focused and terminal else [235, 241, 252],
+                "detail": detail,
+                "radius": radius,
+                "color": stop_color,
                 "number": number if focused else 0,
             }
     return paths, list(stops.values())
 
 
 def show_routes_on_map(
-    routes: pd.DataFrame, region: str, mode: str, *, focused: bool, key: str
+    routes: pd.DataFrame, region: str, mode: str, *, focused: bool, key: str, delays: dict | None = None
 ) -> None:
     if routes.empty:
         st.info("No scheduled route paths match these filters.")
@@ -128,9 +164,9 @@ def show_routes_on_map(
         st.markdown(f"**{route['origin']} → {route['destination']}**")
 
     color_by_line = mode != "All modes"
-    paths, stops = route_map_data(routes, areas, focused=focused, color_by_line=color_by_line)
-    if not paths:
-        st.info("No scheduled route paths in this area.")
+    paths, stops = route_map_data(routes, areas, delays, focused=focused, color_by_line=color_by_line)
+    if not paths and not stops:
+        st.info("No scheduled route paths or stops in this area.")
         return
 
     fit_network = region != "Berlin" and mode in ("S-Bahn", "U-Bahn")
@@ -179,6 +215,14 @@ def show_routes_on_map(
                 for name, (r, g, b) in legend_colors.items()
             )
             st.markdown(legend, unsafe_allow_html=True)
+    if delays is not None:
+        delay_legend = " &nbsp; ".join(
+            f'<span style="color:rgb({r},{g},{b})">●</span> {label}'
+            for label, (r, g, b) in DELAY_COLORS.items()
+        )
+        st.markdown(f"**Stop visits over 5 min late** &nbsp; {delay_legend}", unsafe_allow_html=True)
+    if routes["geometry_gap"].any():
+        st.caption("Gaps mark unusually long jumps in the archived shape data. Scheduled stops remain visible.")
     scope = " and ".join(areas) if areas else "Full route"
     count = f"{len(stops):,} stops"
     if not focused:
@@ -263,6 +307,19 @@ def render_snapshot(path: Path) -> None:
             "Transport mode", ["All modes", *sorted(MODE_COLORS)],
             key="snapshot_mode",
         )
+        if view == "Network map":
+            routes = load_network(path.with_name("routepulse_network.parquet"))
+            scoped_routes = network_scope(routes, region, mode)
+            all_lines = "All lines"
+            service = st.selectbox(
+                "Line", [all_lines, *sorted(scoped_routes["service"].unique())],
+                format_func=lambda value: value.split(" · ", 1)[-1] if mode != "All modes" else value,
+                key=f"network_service:{region}:{mode}",
+            )
+            shade_delays = st.checkbox(
+                "Shade stops by delay", value=True, key="network_delays",
+                help="Darker stops have a higher share of timed visits reported over five minutes late.",
+            )
         period = st.date_input(
             "Observation dates", (first, last), min_value=first, max_value=last, key="snapshot_dates",
         )
@@ -275,8 +332,12 @@ def render_snapshot(path: Path) -> None:
     across_areas = data.loc[mask]
     selected = across_areas if region == "All areas" else across_areas[across_areas["region"].eq(region)]
 
+    title = f"{region} · {mode}"
+    if view == "Network map" and service != all_lines:
+        selected = selected[(selected["mode"] + " · " + selected["line"]).eq(service)]
+        title = f"{region} · {service}"
     totals = selected[COUNTS].sum()
-    st.subheader(f"{region} · {mode}")
+    st.subheader(title)
     visits, coverage, delay = st.columns(3)
     visits.metric("Observed stop visits", f'{totals["visits"]:,}')
     coverage_rate = f'{totals["timed"] / totals["visits"]:.1%}' if totals["visits"] else "—"
@@ -285,13 +346,7 @@ def render_snapshot(path: Path) -> None:
     delay.metric("Over 5 min late", late_rate, help="Share of visits with timing data.")
 
     if view == "Network map":
-        routes = load_network(path.with_name("routepulse_network.parquet"))
         st.subheader("Network map")
-        scoped_routes = network_scope(routes, region, mode)
-        all_lines = "All lines"
-        service = st.selectbox(
-            "Show a line", [all_lines, *sorted(scoped_routes["service"].unique())], key="network_service",
-        )
         focused = service != all_lines
         if not focused and region != "All areas":
             st.caption(
@@ -300,8 +355,13 @@ def render_snapshot(path: Path) -> None:
             )
         if focused:
             scoped_routes = scoped_routes[scoped_routes["service"].eq(service)]
+        observations = across_areas
+        if focused:
+            observations = across_areas[(across_areas["mode"] + " · " + across_areas["line"]).eq(service)]
+        delays = stop_delay_counts(observations) if shade_delays else None
         show_routes_on_map(
             scoped_routes, region, mode, focused=focused, key=f"network:{region}:{mode}:{service}",
+            delays=delays,
         )
     elif selected.empty and view != "Stations":
         st.info("No observed stop visits match these filters.")

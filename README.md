@@ -94,8 +94,16 @@ using trip frequency to break ties. It also retains patterns that serve
 additional stops, including separate sections of the same line in the archive.
 The network view clips paths and stops to the selected state. It uses a color
 per mode in **All modes** and a color per line when one mode is selected.
+The sidebar **Line** filter lists services for the selected area and mode.
 Selecting a line opens its full route pattern and ordered stops. Turn off
-**Show entire route** to limit the line to the selected state. The timetable covers the whole archive. The date filter
+**Show entire route** to limit the line to the selected state. The map leaves
+a gap at jumps of more than 6 km between consecutive source shape points
+and continues to display the scheduled stops.
+
+**Shade stops by delay** uses the share of timed visits reported over five
+minutes late for the selected dates and line. Darker red indicates a higher
+share. Grey indicates fewer than ten timed visits, including stops with no
+matched timings. Hover over a stop to see the sample size and late count. The timetable covers the whole archive. The date filter
 applies to observed visit metrics. Station search matches whole words and expands
 abbreviations such as Hbf. For example, searching for Potsdam in Brandenburg
 with S-Bahn selected finds Potsdam Hauptbahnhof.

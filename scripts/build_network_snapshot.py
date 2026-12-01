@@ -28,6 +28,22 @@ def clipped_paths(path, boundary) -> list:
     return [np.round(segment.coords, 5).tolist() for segment in route_segments(merged)]
 
 
+def split_shape(points):
+    coordinates = np.stack(points)
+    steps = np.diff(coordinates, axis=0)
+    # A missing rail or road alignment can appear as a straight hop between
+    # distant GTFS vertices. Keep the known sections either side of the gap.
+    longitude_scale = 111.2 * np.cos(np.radians(coordinates[:-1, 1]))
+    distance_km = np.hypot(steps[:, 0] * longitude_scale, steps[:, 1] * 111.2)
+    cuts = np.flatnonzero(distance_km > 6) + 1
+    sections = [
+        LineString(section).simplify(0.00012)
+        for section in np.split(coordinates, cuts)
+        if len(section) >= 2
+    ]
+    return sections, bool(len(cuts))
+
+
 def build_network(gtfs: Path, output: Path) -> None:
     with duckdb.connect(config={"threads": 2, "memory_limit": "1GB"}) as db:
         load_static_reference(db, gtfs)
@@ -48,7 +64,8 @@ def build_network(gtfs: Path, output: Path) -> None:
             SELECT p.mode, p.line, p.shape_id, p.trip_id, p.trip_count, p.direction,
                    count(*) AS stop_count,
                    list(struct_pack(name := s.stop_name, region := s.region,
-                                    longitude := s.longitude, latitude := s.latitude)
+                                    longitude := s.longitude, latitude := s.latitude,
+                                    delay_lon := round(s.longitude, 5), delay_lat := round(s.latitude, 5))
                         ORDER BY a.stop_sequence::INTEGER) AS stops,
                    arg_min(s.stop_name, a.stop_sequence::INTEGER) AS origin,
                    arg_max(s.stop_name, a.stop_sequence::INTEGER) AS destination,
@@ -110,18 +127,20 @@ def build_network(gtfs: Path, output: Path) -> None:
         ).fetchdf()
     if frame.empty:
         raise ValueError("The VBB reference contains no mapped routes in Berlin or Brandenburg.")
-    simplified = [LineString(np.stack(path)).simplify(0.00012) for path in frame["path"]]
+    split = [split_shape(path) for path in frame["path"]]
+    simplified = [sections for sections, _ in split]
+    frame["geometry_gap"] = [gap for _, gap in split]
     boundaries = json.loads((gtfs / "berlin_brandenburg_boundaries.geojson").read_text())
     for name, feature in zip(("Berlin", "Brandenburg"), boundaries["features"], strict=True):
         assert name in feature["properties"].values(), feature["properties"]
         boundary = shape(feature["geometry"])
         prepare(boundary)
         frame[f"{name.lower()}_paths"] = [
-            clipped_paths(path, boundary) if serves_area else []
-            for path, serves_area in zip(simplified, frame[name.lower()], strict=True)
+            [segment for path in sections for segment in clipped_paths(path, boundary)] if serves_area else []
+            for sections, serves_area in zip(simplified, frame[name.lower()], strict=True)
         ]
-    frame["path"] = [np.round(path.coords, 5).tolist() for path in simplified]
-    frame.drop(columns="shape_id").to_parquet(output, compression="zstd", index=False)
+    frame["full_paths"] = [[np.round(path.coords, 5).tolist() for path in sections] for sections in simplified]
+    frame.drop(columns=["shape_id", "path"]).to_parquet(output, compression="zstd", index=False)
 
 
 if __name__ == "__main__":
