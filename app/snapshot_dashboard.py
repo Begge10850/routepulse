@@ -1,6 +1,8 @@
 """Interactive portfolio dashboard over compact, archived VBB aggregates."""
 
 import re
+from colorsys import hls_to_rgb
+from html import escape
 from pathlib import Path
 
 import altair as alt
@@ -46,6 +48,15 @@ def station_matches(names: pd.Series, query: str) -> pd.Series:
 def load_network(path: Path) -> pd.DataFrame:
     routes = pd.read_parquet(path)
     routes["service"] = routes["mode"] + " · " + routes["line"]
+    # Assign colors before area filtering so a line keeps its color across views.
+    services = routes[["mode", "service"]].drop_duplicates().sort_values("service")
+    colors = {}
+    for _, group in services.groupby("mode"):
+        for index, service in enumerate(group["service"]):
+            hue = (0.03 + index * 0.61803398875) % 1
+            lightness = (0.64, 0.73, 0.56)[index % 3]
+            colors[service] = [round(channel * 255) for channel in hls_to_rgb(hue, lightness, 0.79)]
+    routes["line_color"] = routes["service"].map(colors)
     return routes
 
 
@@ -58,18 +69,19 @@ def network_scope(routes: pd.DataFrame, region: str, mode: str) -> pd.DataFrame:
 
 
 def route_map_data(
-    routes: pd.DataFrame, areas: tuple[str, ...], *, focused: bool
+    routes: pd.DataFrame, areas: tuple[str, ...], *, focused: bool, color_by_line: bool
 ) -> tuple[list[dict], list[dict]]:
     paths = []
     stops = {}
     for route in routes.itertuples(index=False):
+        color = route.line_color if color_by_line else MODE_COLORS[route.mode]
         segments = [route.path] if not areas else [
             segment for area in areas for segment in getattr(route, f"{area.lower()}_paths")
         ]
         for segment in segments:
             paths.append({
                 "path": [coordinate.tolist() for coordinate in segment],
-                "color": MODE_COLORS[route.mode],
+                "color": color,
                 "label": route.service,
                 "detail": f"{route.origin} → {route.destination}",
             })
@@ -84,7 +96,7 @@ def route_map_data(
                 "label": stop["name"],
                 "detail": f"{route.service} · Stop {number} of {len(route.stops)}" if focused else route.mode,
                 "radius": 6 if focused and terminal else 3 if focused else 1.5,
-                "color": MODE_COLORS[route.mode] if focused and terminal else [235, 241, 252],
+                "color": color if focused and terminal else [235, 241, 252],
                 "number": number if focused else 0,
             }
     return paths, list(stops.values())
@@ -107,7 +119,7 @@ def show_routes_on_map(
             index = st.selectbox("Route pattern", range(len(patterns)), format_func=patterns.__getitem__)
         routes = routes.iloc[[index]]
         whole_route = region == "All areas" or st.checkbox(
-            "Show entire route", help="Include stops and paths outside the selected area.",
+            "Show entire route", value=True, help="Include stops and paths outside the selected area.",
             key=f"{key}:whole",
         )
         if whole_route:
@@ -115,7 +127,8 @@ def show_routes_on_map(
         route = routes.iloc[0]
         st.markdown(f"**{route['origin']} → {route['destination']}**")
 
-    paths, stops = route_map_data(routes, areas, focused=focused)
+    color_by_line = mode != "All modes"
+    paths, stops = route_map_data(routes, areas, focused=focused, color_by_line=color_by_line)
     if not paths:
         st.info("No scheduled route paths in this area.")
         return
@@ -152,14 +165,19 @@ def show_routes_on_map(
         ),
         key=f"{key}:{areas}:{index}",
     )
-    if mode == "All modes" and not focused:
-        visible_modes = set(routes["mode"])
-        legend = " &nbsp; ".join(
-            f'<span style="color:rgb({r},{g},{b})">●</span> {name}'
-            for name, (r, g, b) in MODE_COLORS.items()
-            if name in visible_modes
-        )
-        st.markdown(legend, unsafe_allow_html=True)
+    if not focused:
+        if not color_by_line:
+            legend_colors = {name: MODE_COLORS[name] for name in sorted(set(routes["mode"]))}
+        elif routes["line"].nunique() <= 24:
+            legend_colors = dict(zip(routes["line"], routes["line_color"], strict=True))
+        else:
+            legend_colors = {}
+        if legend_colors:
+            legend = " &nbsp; ".join(
+                f'<span style="color:rgb({r},{g},{b})">●</span> {escape(name)}'
+                for name, (r, g, b) in legend_colors.items()
+            )
+            st.markdown(legend, unsafe_allow_html=True)
     scope = " and ".join(areas) if areas else "Full route"
     count = f"{len(stops):,} stops"
     if not focused:
@@ -274,6 +292,11 @@ def render_snapshot(path: Path) -> None:
             "Show a line", [all_lines, *sorted(scoped_routes["service"].unique())], key="network_service",
         )
         focused = service != all_lines
+        if not focused and region != "All areas":
+            st.caption(
+                f"Showing the network inside {region}. Choose All areas to see both states, "
+                "or select a line to see its full route."
+            )
         if focused:
             scoped_routes = scoped_routes[scoped_routes["service"].eq(service)]
         show_routes_on_map(

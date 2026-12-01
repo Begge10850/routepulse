@@ -61,14 +61,34 @@ def build_network(gtfs: Path, output: Path) -> None:
             HAVING berlin OR brandenburg
             """, [str(gtfs / "stop_times.txt")],
         )
+        # Keep the long routes first, then include variants that serve stops
+        # the routes already selected for this line and direction leave out.
+        candidates = db.execute(
+            """
+            SELECT mode, line, direction, shape_id, trip_id,
+                   list_transform(stops, lambda stop: stop.name) AS names,
+                   row_number() OVER (
+                       PARTITION BY mode, line, direction, berlin, brandenburg
+                       ORDER BY stop_count DESC, trip_count DESC, shape_id, trip_id
+                   ) = 1 AS primary_pattern
+            FROM mapped_patterns
+            ORDER BY mode, line, direction, primary_pattern DESC,
+                     stop_count DESC, trip_count DESC, shape_id, trip_id
+            """
+        ).fetchall()
+        served = {}
+        selected = []
+        for mode, line, direction, shape_id, trip_id, names, primary in candidates:
+            known = served.setdefault((mode, line, direction), set())
+            if primary or not known.issuperset(names):
+                selected.append((shape_id, trip_id))
+                known.update(names)
+        db.execute("CREATE TEMP TABLE selected (shape_id VARCHAR, trip_id VARCHAR)")
+        db.executemany("INSERT INTO selected VALUES (?, ?)", selected)
         frame = db.execute(
             """
             WITH representative AS (
-                SELECT * FROM mapped_patterns
-                QUALIFY row_number() OVER (
-                    PARTITION BY mode, line, direction, berlin, brandenburg
-                    ORDER BY stop_count DESC, trip_count DESC, shape_id, trip_id
-                ) = 1
+                SELECT m.* FROM mapped_patterns m SEMI JOIN selected USING (shape_id, trip_id)
             ), paths AS (
                 SELECT shape_id,
                        list([shape_pt_lon::DOUBLE, shape_pt_lat::DOUBLE]

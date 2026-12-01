@@ -60,3 +60,22 @@ def test_network_snapshot_preserves_modes_and_cross_border_s7():
         for area in ("berlin", "brandenburg"):
             if not route[area]:
                 assert not route[f"{area}_paths"]
+
+
+def test_re1_archive_keeps_western_and_eastern_service_patterns():
+    root = Path(__file__).resolve().parents[2]
+    routes = pq.read_table(root / "app/data/routepulse_network.parquet").to_pylist()
+    re1 = [route for route in routes if route["mode"] == "Regional rail" and route["line"] == "RE1"]
+
+    west = next(
+        route for route in re1
+        if "Magdeburg, Hauptbahnhof" == route["origin"] and "Charlottenburg" in route["destination"]
+    )
+    east = next(
+        route for route in re1
+        if "Ostbahnhof" in route["origin"] and "Eisenhüttenstadt" in route["destination"]
+    )
+    assert any("Potsdam Hauptbahnhof" in stop["name"] for stop in west["stops"])
+    assert any("Frankfurt (Oder)" in stop["name"] for stop in east["stops"])
+    assert west["path"][0][0] < 12 and west["path"][-1][0] > 13.3
+    assert east["path"][0][0] < 13.5 and east["path"][-1][0] > 14.5
