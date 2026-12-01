@@ -133,7 +133,8 @@ def show_routes_on_map(
         st.info("No scheduled route paths in this area.")
         return
 
-    if focused:
+    fit_network = region != "Berlin" and mode in ("S-Bahn", "U-Bahn")
+    if focused or fit_network:
         coordinates = [point for path in paths for point in path["path"]] + [
             stop["position"] for stop in stops
         ]
@@ -144,7 +145,7 @@ def show_routes_on_map(
     else:
         view = pdk.ViewState(latitude=52.47, longitude=13.34, zoom=7.1)
 
-    width = 4 if focused else 2
+    width = 4 if focused else 3 if color_by_line else 2
     path_layer = pdk.Layer(
         "PathLayer", paths, get_path="path", get_color="color",
         width_min_pixels=width, width_max_pixels=width,
