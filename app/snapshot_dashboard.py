@@ -43,7 +43,6 @@ def station_matches(names: pd.Series, query: str) -> pd.Series:
     return names.str.casefold().str.contains(pattern, na=False)
 
 
-@st.cache_data(show_spinner=False)
 def load_network(path: Path) -> pd.DataFrame:
     routes = pd.read_parquet(path)
     routes["service"] = routes["mode"] + " · " + routes["line"]
@@ -226,7 +225,6 @@ def show_hourly_chart(rows: pd.DataFrame) -> None:
 
 def render_snapshot(path: Path) -> None:
     data = load_snapshot(path)
-    routes = load_network(path.with_name("routepulse_network.parquet"))
     dates = data["observed_hour"].dt.date
     first, last = dates.min(), dates.max()
     st.title("RoutePulse: Berlin–Brandenburg")
@@ -268,6 +266,7 @@ def render_snapshot(path: Path) -> None:
     delay.metric("Over 5 min late", late_rate, help="Share of visits with timing data.")
 
     if view == "Network map":
+        routes = load_network(path.with_name("routepulse_network.parquet"))
         st.subheader("Network map")
         scoped_routes = network_scope(routes, region, mode)
         all_lines = "All lines"
@@ -315,6 +314,7 @@ def render_snapshot(path: Path) -> None:
             )
             if service != "All matched lines":
                 line = lines[lines["service"].eq(service)]
+                routes = load_network(path.with_name("routepulse_network.parquet"))
                 route = network_scope(routes[routes["service"].eq(service)], region, mode)
                 show_routes_on_map(route, region, mode, focused=True, key=f"line:{region}:{service}")
                 show_hourly_chart(line)
