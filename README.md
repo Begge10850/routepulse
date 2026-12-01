@@ -95,8 +95,10 @@ additional stops, including separate sections of the same line in the archive.
 The network view clips paths and stops to the selected state. It uses a color
 per mode in **All modes** and a color per line when one mode is selected.
 The sidebar **Line** filter lists services for the selected area and mode.
-Selecting a line opens its full route pattern and ordered stops. Turn off
-**Show entire route** to limit the line to the selected state. The map leaves
+Selecting a line keeps the area filter and shows the stops in route order.
+Use **Highlight a line** in the network overview to bring that line above
+others on shared tracks. Turn on **Show entire route** to extend the map past
+the selected area. The map leaves
 a gap at jumps of more than 6 km between consecutive source shape points
 and continues to display the scheduled stops.
 

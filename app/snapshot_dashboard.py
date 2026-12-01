@@ -146,22 +146,34 @@ def show_routes_on_map(
         return
     areas = (region,) if region != "All areas" else ("Berlin", "Brandenburg")
     index = 0
+    highlighted = None
     if focused:
         patterns = [
             f"{i}. {route.origin} → {route.destination} ({len(route.stops)} stops)"
             for i, route in enumerate(routes.itertuples(index=False), start=1)
         ]
         if len(patterns) > 1:
-            index = st.selectbox("Route pattern", range(len(patterns)), format_func=patterns.__getitem__)
+            index = st.selectbox(
+                "Route pattern", range(len(patterns)), format_func=patterns.__getitem__, key=f"{key}:pattern",
+            )
         routes = routes.iloc[[index]]
-        whole_route = region == "All areas" or st.checkbox(
-            "Show entire route", value=True, help="Include stops and paths outside the selected area.",
+        whole_route = st.checkbox(
+            "Show entire route", help="Extend the map beyond the selected area. The metrics above keep their area filter.",
             key=f"{key}:whole",
         )
         if whole_route:
             areas = ()
         route = routes.iloc[0]
-        st.markdown(f"**{route['origin']} → {route['destination']}**")
+        st.markdown(f"**Scheduled termini**    {route['origin']} → {route['destination']}")
+    else:
+        services = sorted(routes["service"].unique())
+        if len(services) > 1:
+            highlighted = st.selectbox(
+                "Highlight a line", [None, *services],
+                format_func=lambda value: value or "None",
+                help="Trace a line on shared tracks while keeping the rest of the network in view.",
+                key=f"{key}:highlight",
+            )
 
     color_by_line = mode != "All modes"
     paths, stops = route_map_data(routes, areas, delays, focused=focused, color_by_line=color_by_line)
@@ -186,7 +198,19 @@ def show_routes_on_map(
         "PathLayer", paths, get_path="path", get_color="color",
         width_min_pixels=width, width_max_pixels=width,
         pickable=True, auto_highlight=True, joint_rounded=True,
+        opacity=0.25 if highlighted else 1,
     )
+    layers = [path_layer]
+    if highlighted:
+        highlight_paths = [path for path in paths if path["label"] == highlighted]
+        if highlight_paths:
+            layers.append(pdk.Layer(
+                "PathLayer", highlight_paths, get_path="path", get_color="color",
+                width_min_pixels=6, width_max_pixels=6,
+                pickable=True, auto_highlight=True, joint_rounded=True,
+            ))
+        else:
+            st.info(f"No usable path for {highlighted} in this area. Its scheduled stops are shown.")
     stop_layer = pdk.Layer(
         "ScatterplotLayer", stops, get_position="position", get_fill_color="color",
         radius_units='"pixels"', get_radius="radius", radius_min_pixels=1,
@@ -195,7 +219,7 @@ def show_routes_on_map(
     )
     st.pydeck_chart(
         pdk.Deck(
-            layers=[path_layer, stop_layer],
+            layers=[*layers, stop_layer],
             initial_view_state=view,
             map_style=pdk.map_styles.CARTO_DARK,
             tooltip={"text": "{label}\n{detail}"},
@@ -222,7 +246,7 @@ def show_routes_on_map(
         )
         st.markdown(f"**Stop visits over 5 min late** &nbsp; {delay_legend}", unsafe_allow_html=True)
     if routes["geometry_gap"].any():
-        st.caption("Gaps mark unusually long jumps in the archived shape data. Scheduled stops remain visible.")
+        st.caption("Some archived route patterns have gaps in their geometry. Scheduled stops remain visible.")
     scope = " and ".join(areas) if areas else "Full route"
     count = f"{len(stops):,} stops"
     if not focused:
@@ -301,7 +325,7 @@ def render_snapshot(path: Path) -> None:
         )
         region = st.selectbox(
             "Area", ["All areas", "Berlin", "Brandenburg"], key="snapshot_region",
-            help="Limits the map and observations to the selected area. Open a line to view its entire route.",
+            help="Limits the map and observations to the selected area. Use Show entire route on a line to extend the map.",
         )
         mode = st.selectbox(
             "Transport mode", ["All modes", *sorted(MODE_COLORS)],
@@ -349,10 +373,7 @@ def render_snapshot(path: Path) -> None:
         st.subheader("Network map")
         focused = service != all_lines
         if not focused and region != "All areas":
-            st.caption(
-                f"Showing the network inside {region}. Choose All areas to see both states, "
-                "or select a line to see its full route."
-            )
+            st.caption(f"Showing the network inside {region}. Highlight a line to trace it on shared tracks.")
         if focused:
             scoped_routes = scoped_routes[scoped_routes["service"].eq(service)]
         observations = across_areas
