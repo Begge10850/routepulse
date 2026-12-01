@@ -49,3 +49,14 @@ def test_network_snapshot_preserves_modes_and_cross_border_s7():
         assert route["berlin"] and route["brandenburg"]
         assert len(route["path"]) > 2
         assert route["path"][0][0] < 13.1 and route["path"][-1][0] > 13.5
+        assert route["stops"][0]["name"] == route["origin"]
+        assert route["stops"][-1]["name"] == route["destination"]
+        assert len(route["stops"]) > 20
+        assert min(point[0] for segment in route["berlin_paths"] for point in segment) > 13.1
+        assert max(point[0] for segment in route["brandenburg_paths"] for point in segment) < 13.5
+
+    assert all(len(route["stops"]) >= 2 for route in routes)
+    for route in routes:
+        for area in ("berlin", "brandenburg"):
+            if not route[area]:
+                assert not route[f"{area}_paths"]

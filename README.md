@@ -90,10 +90,12 @@ Run `python scripts/build_network_snapshot.py` to rebuild the network map from
 the same static GTFS files and state boundaries. It shows representative
 scheduled paths for buses, trams, U-Bahn, S-Bahn and regional rail. The builder
 selects the longest stop pattern for each line, direction and area combination,
-using trip frequency to break ties. The area filter uses scheduled stops and
-keeps complete paths for cross-border services. The Network map uses the
-timetable reference for the whole archive, while the date filter applies to
-observed visit metrics. Station search matches whole words and expands
+using trip frequency to break ties. The network view clips route paths to the
+selected state boundary and displays scheduled stops in that state. Select a
+line to inspect a route pattern, hover over its stops, and open the ordered
+stop list. **Show entire route** includes both termini and any stops outside
+the selected state. The timetable covers the whole archive. The date filter
+applies to observed visit metrics. Station search matches whole words and expands
 abbreviations such as Hbf. For example, searching for Potsdam in Brandenburg
 with S-Bahn selected finds Potsdam Hauptbahnhof.
 

@@ -1,12 +1,31 @@
-"""Package scheduled VBB route paths and termini for the archived dashboard."""
+"""Package scheduled VBB paths, state segments and ordered stops."""
 
 import argparse
+import json
 from pathlib import Path
 
 import duckdb
 import numpy as np
 from build_dashboard_snapshot import ROOT, load_static_reference
-from shapely.geometry import LineString
+from shapely import line_merge, prepare
+from shapely.geometry import LineString, MultiLineString, shape
+
+
+def route_segments(geometry):
+    if geometry.geom_type == "LineString":
+        if geometry.length:
+            yield geometry
+    elif hasattr(geometry, "geoms"):
+        for part in geometry.geoms:
+            yield from route_segments(part)
+
+
+def clipped_paths(path, boundary) -> list:
+    if boundary.covers(path):
+        return [np.round(path.coords, 5).tolist()]
+    intersection = path.intersection(boundary)
+    merged = line_merge(MultiLineString(list(route_segments(intersection))))
+    return [np.round(segment.coords, 5).tolist() for segment in route_segments(merged)]
 
 
 def build_network(gtfs: Path, output: Path) -> None:
@@ -28,6 +47,9 @@ def build_network(gtfs: Path, output: Path) -> None:
             CREATE TEMP TABLE mapped_patterns AS
             SELECT p.mode, p.line, p.shape_id, p.trip_id, p.trip_count, p.direction,
                    count(*) AS stop_count,
+                   list(struct_pack(name := s.stop_name, region := s.region,
+                                    longitude := s.longitude, latitude := s.latitude)
+                        ORDER BY a.stop_sequence::INTEGER) AS stops,
                    arg_min(s.stop_name, a.stop_sequence::INTEGER) AS origin,
                    arg_max(s.stop_name, a.stop_sequence::INTEGER) AS destination,
                    coalesce(bool_or(s.region = 'Berlin'), false) AS berlin,
@@ -57,7 +79,9 @@ def build_network(gtfs: Path, output: Path) -> None:
                 HAVING count(*) >= 2
             )
             SELECT mode, line, shape_id, origin, destination, berlin, brandenburg,
-                   any_value(path) AS path
+                   any_value(path) AS path,
+                   arg_max(stops, struct_pack(stop_count := stop_count,
+                                             trip_count := trip_count, trip_id := trip_id)) AS stops
             FROM representative JOIN paths USING (shape_id)
             GROUP BY mode, line, shape_id, origin, destination, berlin, brandenburg
             ORDER BY mode, line, max(stop_count) DESC, max(trip_count) DESC, shape_id,
@@ -66,11 +90,17 @@ def build_network(gtfs: Path, output: Path) -> None:
         ).fetchdf()
     if frame.empty:
         raise ValueError("The VBB reference contains no mapped routes in Berlin or Brandenburg.")
-    # Preserve endpoints and branches while reducing the public map payload.
-    frame["path"] = [
-        np.round(LineString(np.stack(path)).simplify(0.00012).coords, 5).tolist()
-        for path in frame["path"]
-    ]
+    simplified = [LineString(np.stack(path)).simplify(0.00012) for path in frame["path"]]
+    boundaries = json.loads((gtfs / "berlin_brandenburg_boundaries.geojson").read_text())
+    for name, feature in zip(("Berlin", "Brandenburg"), boundaries["features"], strict=True):
+        assert name in feature["properties"].values(), feature["properties"]
+        boundary = shape(feature["geometry"])
+        prepare(boundary)
+        frame[f"{name.lower()}_paths"] = [
+            clipped_paths(path, boundary) if serves_area else []
+            for path, serves_area in zip(simplified, frame[name.lower()], strict=True)
+        ]
+    frame["path"] = [np.round(path.coords, 5).tolist() for path in simplified]
     frame.drop(columns="shape_id").to_parquet(output, compression="zstd", index=False)
 
 

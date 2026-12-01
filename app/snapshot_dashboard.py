@@ -58,55 +58,120 @@ def network_scope(routes: pd.DataFrame, region: str, mode: str) -> pd.DataFrame:
     return routes
 
 
+def route_map_data(
+    routes: pd.DataFrame, areas: tuple[str, ...], *, focused: bool
+) -> tuple[list[dict], list[dict]]:
+    paths = []
+    stops = {}
+    for route in routes.itertuples(index=False):
+        segments = [route.path] if not areas else [
+            segment for area in areas for segment in getattr(route, f"{area.lower()}_paths")
+        ]
+        for segment in segments:
+            paths.append({
+                "path": [coordinate.tolist() for coordinate in segment],
+                "color": MODE_COLORS[route.mode],
+                "label": route.service,
+                "detail": f"{route.origin} → {route.destination}",
+            })
+        for number, stop in enumerate(route.stops, start=1):
+            if (areas and stop["region"] not in areas) or None in (stop["longitude"], stop["latitude"]):
+                continue
+            terminal = number in (1, len(route.stops))
+            position = [stop["longitude"], stop["latitude"]]
+            key = number if focused else (route.mode, stop["name"], *position)
+            stops[key] = {
+                "position": position,
+                "label": stop["name"],
+                "detail": f"{route.service} · Stop {number} of {len(route.stops)}" if focused else route.mode,
+                "radius": 6 if focused and terminal else 3 if focused else 1.5,
+                "color": MODE_COLORS[route.mode] if focused and terminal else [235, 241, 252],
+                "number": number if focused else 0,
+            }
+    return paths, list(stops.values())
+
+
 def show_routes_on_map(
     routes: pd.DataFrame, region: str, mode: str, *, focused: bool, key: str
 ) -> None:
     if routes.empty:
         st.info("No scheduled route paths match these filters.")
         return
-    paths = routes[["service", "mode", "origin", "destination", "path"]].copy()
-    paths["path"] = paths["path"].map(lambda path: [pair.tolist() for pair in path])
-    paths["color"] = paths["mode"].map(MODE_COLORS)
+    areas = (region,) if region != "All areas" else ("Berlin", "Brandenburg")
+    index = 0
     if focused:
-        points = [point for path in paths["path"] for point in path]
-        view = pdk.data_utils.compute_view(points, view_proportion=0.8)
+        patterns = [
+            f"{i}. {route.origin} → {route.destination} ({len(route.stops)} stops)"
+            for i, route in enumerate(routes.itertuples(index=False), start=1)
+        ]
+        if len(patterns) > 1:
+            index = st.selectbox("Route pattern", range(len(patterns)), format_func=patterns.__getitem__)
+        routes = routes.iloc[[index]]
+        whole_route = region == "All areas" or st.checkbox(
+            "Show entire route", help="Include stops and paths outside the selected area.",
+            key=f"{key}:whole",
+        )
+        if whole_route:
+            areas = ()
+        route = routes.iloc[0]
+        st.markdown(f"**{route['origin']} → {route['destination']}**")
+
+    paths, stops = route_map_data(routes, areas, focused=focused)
+    if not paths:
+        st.info("No scheduled route paths in this area.")
+        return
+
+    if focused:
+        coordinates = [point for path in paths for point in path["path"]] + [
+            stop["position"] for stop in stops
+        ]
+        view = pdk.data_utils.compute_view(coordinates, view_proportion=0.8)
         view.zoom = min(view.zoom - 0.4, 13)
-        first = paths.iloc[0]
-        st.markdown(f"**{first['origin']} → {first['destination']}**")
     elif region == "Berlin":
         view = pdk.ViewState(latitude=52.52, longitude=13.405, zoom=9.4)
     else:
-        view = pdk.ViewState(latitude=52.39, longitude=13.22, zoom=7.3)
+        view = pdk.ViewState(latitude=52.47, longitude=13.34, zoom=7.1)
 
     width = 4 if focused else 2
+    path_layer = pdk.Layer(
+        "PathLayer", paths, get_path="path", get_color="color",
+        width_min_pixels=width, width_max_pixels=width,
+        pickable=True, auto_highlight=True, joint_rounded=True,
+    )
+    stop_layer = pdk.Layer(
+        "ScatterplotLayer", stops, get_position="position", get_fill_color="color",
+        radius_units='"pixels"', get_radius="radius", radius_min_pixels=1,
+        stroked=True, get_line_color=[20, 25, 34], line_width_min_pixels=1,
+        pickable=True, auto_highlight=True,
+    )
     st.pydeck_chart(
         pdk.Deck(
-            layers=[
-                pdk.Layer(
-                    "PathLayer", paths.drop(columns="mode"),
-                    get_path="path", get_color="color",
-                    width_min_pixels=width, width_max_pixels=width,
-                    pickable=True, auto_highlight=True,
-                    joint_rounded=True,
-                )
-            ],
+            layers=[path_layer, stop_layer],
             initial_view_state=view,
             map_style=pdk.map_styles.CARTO_DARK,
-            tooltip={"text": "{service}\n{origin} → {destination}"},
+            tooltip={"text": "{label}\n{detail}"},
         ),
-        key=key,
+        key=f"{key}:{areas}:{index}",
     )
     if mode == "All modes" and not focused:
+        visible_modes = set(routes["mode"])
         legend = " &nbsp; ".join(
             f'<span style="color:rgb({r},{g},{b})">●</span> {name}'
             for name, (r, g, b) in MODE_COLORS.items()
-            if name in set(routes["mode"])
+            if name in visible_modes
         )
         st.markdown(legend, unsafe_allow_html=True)
-    st.caption(
-        "Scheduled route paths from the archived VBB timetable. "
-        "The area filter includes services with stops in that area and retains their full paths."
-    )
+    scope = " and ".join(areas) if areas else "Full route"
+    count = f"{len(stops):,} stops"
+    if not focused:
+        count = f'{routes["service"].nunique():,} lines · {count}'
+    st.caption(f"{scope} · {count} · Archived VBB timetable. Hover over a stop for its name.")
+    if focused:
+        with st.expander("Stops in route order"):
+            st.dataframe(
+                [{"Stop": stop["number"], "Station": stop["label"]} for stop in stops],
+                hide_index=True,
+            )
 
 
 def aggregate(rows: pd.DataFrame, dimensions: list[str]) -> pd.DataFrame:
@@ -175,7 +240,7 @@ def render_snapshot(path: Path) -> None:
         )
         region = st.selectbox(
             "Area", ["All areas", "Berlin", "Brandenburg"], key="snapshot_region",
-            help="Filters observations by stop location and the network map by the areas a line serves.",
+            help="Limits the map and observations to the selected area. Open a line to view its entire route.",
         )
         mode = st.selectbox(
             "Transport mode", ["All modes", *sorted(MODE_COLORS)],
