@@ -26,7 +26,7 @@ except FileNotFoundError:
     dashboard_source = "snapshot"
 
 if dashboard_source == "snapshot" and snapshot_path.is_file():
-    from snapshot_dashboard import render_snapshot
+    from archived_dashboard import render_snapshot
 
     render_snapshot(snapshot_path)
     st.stop()
