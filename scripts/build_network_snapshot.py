@@ -28,20 +28,33 @@ def clipped_paths(path, boundary) -> list:
     return [np.round(segment.coords, 5).tolist() for segment in route_segments(merged)]
 
 
-def split_shape(points):
+def split_shape(points, references):
     coordinates = np.stack(points)
     steps = np.diff(coordinates, axis=0)
     # A missing rail or road alignment can appear as a straight hop between
-    # distant GTFS vertices. Keep the known sections either side of the gap.
+    # distant GTFS vertices. Keep known sections and fill only matched gaps.
     longitude_scale = 111.2 * np.cos(np.radians(coordinates[:-1, 1]))
     distance_km = np.hypot(steps[:, 0] * longitude_scale, steps[:, 1] * 111.2)
     cuts = np.flatnonzero(distance_km > 6) + 1
-    sections = [
-        LineString(section).simplify(0.00012)
-        for section in np.split(coordinates, cuts)
-        if len(section) >= 2
-    ]
-    return sections, bool(len(cuts))
+    sections = []
+    section = []
+    repaired = False
+    start = 0
+    for end in cuts:
+        section.extend(coordinates[start:end])
+        key = (tuple(np.round(coordinates[end - 1], 5)), tuple(np.round(coordinates[end], 5)))
+        if key in references:
+            section.extend(references[key])
+            repaired = True
+        else:
+            sections.append(section)
+            section = []
+        start = end
+    section.extend(coordinates[start:])
+    sections.append(section)
+    paths = [LineString(section).simplify(0.00012) for section in sections if len(section) >= 2]
+    return paths, len(sections) > 1, repaired
+
 
 
 def build_network(gtfs: Path, output: Path) -> None:
@@ -127,9 +140,19 @@ def build_network(gtfs: Path, output: Path) -> None:
         ).fetchdf()
     if frame.empty:
         raise ValueError("The VBB reference contains no mapped routes in Berlin or Brandenburg.")
-    split = [split_shape(path) for path in frame["path"]]
-    simplified = [sections for sections, _ in split]
-    frame["geometry_gap"] = [gap for _, gap in split]
+    reference = json.loads((ROOT / "app/data/re1_track_sections.json").read_text())
+    matches = {}
+    for section in reference["sections"]:
+        start, end = tuple(section["start"]), tuple(section["end"])
+        matches[start, end] = section["coordinates"]
+        matches[end, start] = section["coordinates"][::-1]
+    split = [
+        split_shape(row.path, matches if (row.mode, row.line) == ("Regional rail", "RE1") else {})
+        for row in frame.itertuples(index=False)
+    ]
+    simplified, gaps, repairs = zip(*split, strict=True)
+    frame["geometry_gap"] = gaps
+    frame["infrago_reference"] = repairs
     boundaries = json.loads((gtfs / "berlin_brandenburg_boundaries.geojson").read_text())
     for name, feature in zip(("Berlin", "Brandenburg"), boundaries["features"], strict=True):
         assert name in feature["properties"].values(), feature["properties"]

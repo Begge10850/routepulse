@@ -96,16 +96,13 @@ def stop_delay_style(timed: int, late: int) -> tuple[list[int], str]:
 
 
 def route_map_data(
-    routes: pd.DataFrame, areas: tuple[str, ...], delays: dict | None, *, focused: bool, color_by_line: bool
+    routes: pd.DataFrame, delays: dict | None, *, focused: bool, color_by_line: bool
 ) -> tuple[list[dict], list[dict]]:
     paths = []
     stops = {}
     for route in routes.itertuples(index=False):
         color = route.line_color if color_by_line else MODE_COLORS[route.mode]
-        segments = route.full_paths if not areas else [
-            segment for area in areas for segment in getattr(route, f"{area.lower()}_paths")
-        ]
-        for segment in segments:
+        for segment in route.full_paths:
             paths.append({
                 "path": [coordinate.tolist() for coordinate in segment],
                 "color": color,
@@ -113,7 +110,7 @@ def route_map_data(
                 "detail": f"{route.origin} → {route.destination}",
             })
         for number, stop in enumerate(route.stops, start=1):
-            if (areas and stop["region"] not in areas) or None in (stop["longitude"], stop["latitude"]):
+            if None in (stop["longitude"], stop["latitude"]):
                 continue
             terminal = number in (1, len(route.stops))
             position = [stop["longitude"], stop["latitude"]]
@@ -144,7 +141,6 @@ def show_routes_on_map(
     if routes.empty:
         st.info("No scheduled route paths match these filters.")
         return
-    areas = (region,) if region != "All areas" else ("Berlin", "Brandenburg")
     index = 0
     highlighted = None
     if focused:
@@ -157,12 +153,6 @@ def show_routes_on_map(
                 "Route pattern", range(len(patterns)), format_func=patterns.__getitem__, key=f"{key}:pattern",
             )
         routes = routes.iloc[[index]]
-        whole_route = st.checkbox(
-            "Show entire route", help="Extend the map beyond the selected area. The metrics above keep their area filter.",
-            key=f"{key}:whole",
-        )
-        if whole_route:
-            areas = ()
         route = routes.iloc[0]
         st.markdown(f"**Scheduled termini**    {route['origin']} → {route['destination']}")
     else:
@@ -176,19 +166,20 @@ def show_routes_on_map(
             )
 
     color_by_line = mode != "All modes"
-    paths, stops = route_map_data(routes, areas, delays, focused=focused, color_by_line=color_by_line)
+    paths, stops = route_map_data(routes, delays, focused=focused, color_by_line=color_by_line)
     if not paths and not stops:
         st.info("No scheduled route paths or stops in this area.")
         return
 
-    fit_network = region != "Berlin" and mode in ("S-Bahn", "U-Bahn")
-    if focused or fit_network:
-        coordinates = [point for path in paths for point in path["path"]] + [
-            stop["position"] for stop in stops
+    highlight_paths = [path for path in paths if path["label"] == highlighted] if highlighted else []
+    fit_network = mode in ("S-Bahn", "U-Bahn")
+    if focused or highlight_paths or fit_network:
+        coordinates = [point for path in (highlight_paths or paths) for point in path["path"]] + [
+            stop["position"] for stop in stops if not highlight_paths
         ]
         view = pdk.data_utils.compute_view(coordinates, view_proportion=0.8)
         view.zoom = min(view.zoom - 0.4, 13)
-    elif region == "Berlin":
+    elif region == "Berlin" and mode not in ("Regional rail", "All modes"):
         view = pdk.ViewState(latitude=52.52, longitude=13.405, zoom=9.4)
     else:
         view = pdk.ViewState(latitude=52.47, longitude=13.34, zoom=7.1)
@@ -202,7 +193,6 @@ def show_routes_on_map(
     )
     layers = [path_layer]
     if highlighted:
-        highlight_paths = [path for path in paths if path["label"] == highlighted]
         if highlight_paths:
             layers.append(pdk.Layer(
                 "PathLayer", highlight_paths, get_path="path", get_color="color",
@@ -224,7 +214,7 @@ def show_routes_on_map(
             map_style=pdk.map_styles.CARTO_DARK,
             tooltip={"text": "{label}\n{detail}"},
         ),
-        key=f"{key}:{areas}:{index}",
+        key=f"{key}:{index}:{highlighted}",
     )
     if not focused:
         if not color_by_line:
@@ -245,9 +235,15 @@ def show_routes_on_map(
             for label, (r, g, b) in DELAY_COLORS.items()
         )
         st.markdown(f"**Stop visits over 5 min late** &nbsp; {delay_legend}", unsafe_allow_html=True)
+    if routes["infrago_reference"].any():
+        st.caption(
+            "Two RE1 sections near Magdeburg use "
+            "[DB InfraGO AG track geometry](https://data.gov.de/suche/daten/infrastrukturdaten-der-db-infrago), "
+            "extracted and reprojected under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)."
+        )
     if routes["geometry_gap"].any():
         st.caption("Some archived route patterns have gaps in their geometry. Scheduled stops remain visible.")
-    scope = " and ".join(areas) if areas else "Full route"
+    scope = "Full route" if focused else "Services serving " + (region if region != "All areas" else "Berlin or Brandenburg")
     count = f"{len(stops):,} stops"
     if not focused:
         count = f'{routes["service"].nunique():,} lines · {count}'
@@ -325,7 +321,7 @@ def render_snapshot(path: Path) -> None:
         )
         region = st.selectbox(
             "Area", ["All areas", "Berlin", "Brandenburg"], key="snapshot_region",
-            help="Limits the map and observations to the selected area. Use Show entire route on a line to extend the map.",
+            help="Selects services with a stop in the area. Their paths continue beyond the border. Metrics use stops in the selected area.",
         )
         mode = st.selectbox(
             "Transport mode", ["All modes", *sorted(MODE_COLORS)],
@@ -372,8 +368,8 @@ def render_snapshot(path: Path) -> None:
     if view == "Network map":
         st.subheader("Network map")
         focused = service != all_lines
-        if not focused and region != "All areas":
-            st.caption(f"Showing the network inside {region}. Highlight a line to trace it on shared tracks.")
+        if region != "All areas":
+            st.caption(f"Routes serving {region} continue beyond the border. Metrics above use {region} stops.")
         if focused:
             scoped_routes = scoped_routes[scoped_routes["service"].eq(service)]
         observations = across_areas

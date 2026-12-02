@@ -92,15 +92,19 @@ scheduled paths for buses, trams, U-Bahn, S-Bahn and regional rail. The builder
 selects the longest stop pattern for each line, direction and area combination,
 using trip frequency to break ties. It also retains patterns that serve
 additional stops, including separate sections of the same line in the archive.
-The network view clips paths and stops to the selected state. It uses a color
-per mode in **All modes** and a color per line when one mode is selected.
-The sidebar **Line** filter lists services for the selected area and mode.
-Selecting a line keeps the area filter and shows the stops in route order.
-Use **Highlight a line** in the network overview to bring that line above
-others on shared tracks. Turn on **Show entire route** to extend the map past
-the selected area. The map leaves
-a gap at jumps of more than 6 km between consecutive source shape points
-and continues to display the scheduled stops.
+The area filter selects services that stop in the chosen state. The map shows
+their complete archived paths, including stops beyond the state or VBB borders.
+Summary metrics still use observed stops in the selected area. The map uses a
+color per mode in **All modes** and a color per line when one mode is selected.
+Use the sidebar **Line** filter to inspect a service, or **Highlight a line**
+to bring that line above other services on shared tracks. The map leaves a gap
+at jumps of more than 6 km between consecutive source shape points and
+continues to display the scheduled stops. The western RE1 patterns fill two
+matched gaps with track 6110 from [DB InfraGO AG infrastructure data](https://data.gov.de/suche/daten/infrastrukturdaten-der-db-infrago),
+November 2026, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+The bundled [reference sections](app/data/re1_track_sections.json) were
+extracted between matching VBB shape anchors and reprojected to WGS84.
+The map credits the track source. Stops and observations still use VBB data.
 
 **Shade stops by delay** uses the share of timed visits reported over five
 minutes late for the selected dates and line. Darker red indicates a higher

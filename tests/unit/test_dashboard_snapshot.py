@@ -79,7 +79,10 @@ def test_re1_archive_keeps_western_and_eastern_service_patterns():
     )
     assert any("Potsdam Hauptbahnhof" in stop["name"] for stop in west["stops"])
     assert any("Frankfurt (Oder)" in stop["name"] for stop in east["stops"])
-    assert west["full_paths"][0][0][0] < 12 and west["full_paths"][-1][-1][0] > 13.3
+    path, = west["full_paths"]
+    assert west["infrago_reference"] and not west["geometry_gap"]
+    assert path[0][0] < 12 and path[-1][0] > 13.3
+    assert any(11.84 < longitude < 12.13 for longitude, _ in path)
     assert east["full_paths"][0][0][0] < 13.5 and east["full_paths"][-1][-1][0] > 14.5
 
 
