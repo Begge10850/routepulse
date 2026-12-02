@@ -92,9 +92,12 @@ scheduled paths for buses, trams, U-Bahn, S-Bahn and regional rail. The builder
 selects the longest stop pattern for each line, direction and area combination,
 using trip frequency to break ties. It also retains patterns that serve
 additional stops, including separate sections of the same line in the archive.
-The area filter selects services that stop in the chosen state. The map shows
-their complete archived paths, including stops beyond the state or VBB borders.
-Summary metrics still use observed stops in the selected area. The map uses a
+The area filter classifies each archived trip pattern using its scheduled
+termini. A pattern with both termini in Berlin or both in Brandenburg appears
+only in that state, with its path and stops clipped to the state boundary.
+Other patterns appear in each selected area where they have a stop, with the
+full archived path and stops visible. Summary metrics use observed stops
+in the selected area. The map uses a
 color per mode in **All modes** and a color per line when one mode is selected.
 Use the sidebar **Line** filter to inspect a service, or **Highlight a line**
 to bring that line above other services on shared tracks. The map leaves a gap

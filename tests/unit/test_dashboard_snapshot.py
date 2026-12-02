@@ -100,3 +100,28 @@ def test_regional_rail_shape_jumps_leave_gaps():
             for field in ("full_paths", "berlin_paths", "brandenburg_paths"):
                 for segment in route[field]:
                     assert all(abs(a[0] - b[0]) < 0.15 for a, b in pairwise(segment))
+
+
+def test_network_state_membership_uses_termini_for_all_modes():
+    root = Path(__file__).resolve().parents[2]
+    routes = pq.read_table(root / "app/data/routepulse_network.parquet").to_pylist()
+    for route in routes:
+        origin = route["stops"][0]["region"]
+        destination = route["stops"][-1]["region"]
+        local = origin if origin == destination and origin in ("Berlin", "Brandenburg") else None
+        assert route["local_region"] == local
+        for state in ("Berlin", "Brandenburg"):
+            eligible = state == local if local else any(stop["region"] == state for stop in route["stops"])
+            assert route[state.lower()] == eligible
+
+    potsdam_bus = [route for route in routes if route["mode"] == "Bus" and route["line"] == "694"]
+    assert any(stop["region"] == "Berlin" for route in potsdam_bus for stop in route["stops"])
+    assert all(route["brandenburg"] and not route["berlin"] for route in potsdam_bus)
+    cross_border_bus = [
+        route for route in routes if route["mode"] == "Bus" and route["line"] == "316"
+    ]
+    assert cross_border_bus
+    assert all(
+        route["berlin"] and route["brandenburg"] and route["local_region"] is None
+        for route in cross_border_bus
+    )

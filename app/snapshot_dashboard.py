@@ -102,7 +102,9 @@ def route_map_data(
     stops = {}
     for route in routes.itertuples(index=False):
         color = route.line_color if color_by_line else MODE_COLORS[route.mode]
-        for segment in route.full_paths:
+        local_region = route.local_region if pd.notna(route.local_region) else None
+        segments = getattr(route, f"{local_region.lower()}_paths") if local_region else route.full_paths
+        for segment in segments:
             paths.append({
                 "path": [coordinate.tolist() for coordinate in segment],
                 "color": color,
@@ -110,6 +112,8 @@ def route_map_data(
                 "detail": f"{route.origin} → {route.destination}",
             })
         for number, stop in enumerate(route.stops, start=1):
+            if local_region and stop["region"] != local_region:
+                continue
             if None in (stop["longitude"], stop["latitude"]):
                 continue
             terminal = number in (1, len(route.stops))
@@ -243,7 +247,10 @@ def show_routes_on_map(
         )
     if routes["geometry_gap"].any():
         st.caption("Some archived route patterns have gaps in their geometry. Scheduled stops remain visible.")
-    scope = "Full route" if focused else "Services serving " + (region if region != "All areas" else "Berlin or Brandenburg")
+    scope = "Services serving " + (region if region != "All areas" else "Berlin or Brandenburg")
+    if focused:
+        local_region = routes.iloc[0]["local_region"]
+        scope = f"Stops in {local_region}" if pd.notna(local_region) else "Full route"
     count = f"{len(stops):,} stops"
     if not focused:
         count = f'{routes["service"].nunique():,} lines · {count}'
@@ -321,7 +328,7 @@ def render_snapshot(path: Path) -> None:
         )
         region = st.selectbox(
             "Area", ["All areas", "Berlin", "Brandenburg"], key="snapshot_region",
-            help="Selects services with a stop in the area. Their paths continue beyond the border. Metrics use stops in the selected area.",
+            help="Routes with both termini in one state are listed in that state. Cross-state routes appear for the areas they serve.",
         )
         mode = st.selectbox(
             "Transport mode", ["All modes", *sorted(MODE_COLORS)],
@@ -369,7 +376,10 @@ def render_snapshot(path: Path) -> None:
         st.subheader("Network map")
         focused = service != all_lines
         if region != "All areas":
-            st.caption(f"Routes serving {region} continue beyond the border. Metrics above use {region} stops.")
+            st.caption(
+                f"Showing local routes in {region} and full cross-state routes that stop there. "
+                f"Metrics above use {region} stops."
+            )
         if focused:
             scoped_routes = scoped_routes[scoped_routes["service"].eq(service)]
         observations = across_areas
@@ -405,18 +415,21 @@ def render_snapshot(path: Path) -> None:
     elif view == "Lines":
         st.subheader("Compare lines")
         lines = selected.dropna(subset=["line"]).copy()
+        lines["service"] = lines["mode"] + " · " + lines["line"]
+        routes = load_network(path.with_name("routepulse_network.parquet"))
+        scoped_routes = network_scope(routes, region, mode)
+        excluded_services = set(routes["service"]) - set(scoped_routes["service"])
+        lines = lines[~lines["service"].isin(excluded_services)]
         if lines.empty:
             st.info("No matched lines for this selection.")
         else:
-            lines["service"] = lines["mode"] + " · " + lines["line"]
             service = st.selectbox(
                 "Choose a line", ["All matched lines", *sorted(lines["service"].unique())],
                 key="observed_service",
             )
             if service != "All matched lines":
                 line = lines[lines["service"].eq(service)]
-                routes = load_network(path.with_name("routepulse_network.parquet"))
-                route = network_scope(routes[routes["service"].eq(service)], region, mode)
+                route = scoped_routes[scoped_routes["service"].eq(service)]
                 show_routes_on_map(route, region, mode, focused=True, key=f"line:{region}:{service}")
                 show_hourly_chart(line)
             else:

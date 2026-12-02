@@ -74,21 +74,33 @@ def build_network(gtfs: Path, output: Path) -> None:
         db.execute(
             """
             CREATE TEMP TABLE mapped_patterns AS
-            SELECT p.mode, p.line, p.shape_id, p.trip_id, p.trip_count, p.direction,
-                   count(*) AS stop_count,
-                   list(struct_pack(name := s.stop_name, region := s.region,
-                                    longitude := s.longitude, latitude := s.latitude,
-                                    delay_lon := round(s.longitude, 5), delay_lat := round(s.latitude, 5))
-                        ORDER BY a.stop_sequence::INTEGER) AS stops,
-                   arg_min(s.stop_name, a.stop_sequence::INTEGER) AS origin,
-                   arg_max(s.stop_name, a.stop_sequence::INTEGER) AS destination,
-                   coalesce(bool_or(s.region = 'Berlin'), false) AS berlin,
-                   coalesce(bool_or(s.region = 'Brandenburg'), false) AS brandenburg
-            FROM read_csv(?, all_varchar = true) a
-            JOIN patterns p USING (trip_id)
-            JOIN static_stops s USING (stop_id)
-            GROUP BY ALL
-            HAVING berlin OR brandenburg
+            WITH trip_stops AS (
+                SELECT p.mode, p.line, p.shape_id, p.trip_id, p.trip_count, p.direction,
+                       count(*) AS stop_count,
+                       list(struct_pack(name := s.stop_name, region := s.region,
+                                        longitude := s.longitude, latitude := s.latitude,
+                                        delay_lon := round(s.longitude, 5), delay_lat := round(s.latitude, 5))
+                            ORDER BY a.stop_sequence::INTEGER) AS stops,
+                       arg_min(s.stop_name, a.stop_sequence::INTEGER) AS origin,
+                       arg_max(s.stop_name, a.stop_sequence::INTEGER) AS destination,
+                       arg_min(s.region, a.stop_sequence::INTEGER) AS origin_region,
+                       arg_max(s.region, a.stop_sequence::INTEGER) AS destination_region,
+                       bool_or(s.region = 'Berlin') AS serves_berlin,
+                       bool_or(s.region = 'Brandenburg') AS serves_brandenburg
+                FROM read_csv(?, all_varchar = true) a
+                JOIN patterns p USING (trip_id)
+                JOIN static_stops s USING (stop_id)
+                GROUP BY ALL
+                HAVING serves_berlin OR serves_brandenburg
+            ), classified AS (
+                SELECT *, CASE WHEN origin_region = destination_region
+                              AND origin_region IN ('Berlin', 'Brandenburg')
+                          THEN origin_region END AS local_region
+                FROM trip_stops
+            )
+            SELECT *, coalesce(local_region = 'Berlin', serves_berlin) AS berlin,
+                      coalesce(local_region = 'Brandenburg', serves_brandenburg) AS brandenburg
+            FROM classified
             """, [str(gtfs / "stop_times.txt")],
         )
         # Keep the long routes first, then include variants that serve stops
@@ -98,7 +110,7 @@ def build_network(gtfs: Path, output: Path) -> None:
             SELECT mode, line, direction, shape_id, trip_id,
                    list_transform(stops, lambda stop: stop.name) AS names,
                    row_number() OVER (
-                       PARTITION BY mode, line, direction, berlin, brandenburg
+                       PARTITION BY mode, line, direction, local_region, berlin, brandenburg
                        ORDER BY stop_count DESC, trip_count DESC, shape_id, trip_id
                    ) = 1 AS primary_pattern
             FROM mapped_patterns
@@ -128,12 +140,12 @@ def build_network(gtfs: Path, output: Path) -> None:
                 GROUP BY shape_id
                 HAVING count(*) >= 2
             )
-            SELECT mode, line, shape_id, origin, destination, berlin, brandenburg,
+            SELECT mode, line, shape_id, origin, destination, local_region, berlin, brandenburg,
                    any_value(path) AS path,
                    arg_max(stops, struct_pack(stop_count := stop_count,
                                              trip_count := trip_count, trip_id := trip_id)) AS stops
             FROM representative JOIN paths USING (shape_id)
-            GROUP BY mode, line, shape_id, origin, destination, berlin, brandenburg
+            GROUP BY mode, line, shape_id, origin, destination, local_region, berlin, brandenburg
             ORDER BY mode, line, max(stop_count) DESC, max(trip_count) DESC, shape_id,
                      origin, destination
             """, [str(gtfs / "shapes.txt")],
